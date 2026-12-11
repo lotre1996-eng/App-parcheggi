@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Parcheggi Gite</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{
+  --bg:#f4f6fb; --card:#fff; --text:#1c2333; --muted:#6b7488; --primary:#2563eb; --primary-d:#1d4ed8;
+  --danger:#dc2626; --ok:#16a34a; --warn:#d97706; --border:#e3e7f0; --radius:14px;
+  --shadow:0 4px 18px rgba(20,30,60,.10);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+button{font:inherit;cursor:pointer;border:none}
+input,textarea{font:inherit;color:inherit}
+
+/* Login gate */
+#gate{position:fixed;inset:0;z-index:5000;background:linear-gradient(160deg,#dbeafe,#eef2ff 55%,#fdf2f8);display:flex;align-items:center;justify-content:center;padding:20px}
+#gate .box{background:var(--card);border-radius:22px;box-shadow:var(--shadow);padding:34px 26px;width:100%;max-width:400px;text-align:center}
+#gate .logo{font-size:52px;line-height:1}
+#gate h1{font-size:1.6rem;margin:12px 0 6px}
+#gate p{color:var(--muted);font-size:.95rem;margin-bottom:24px;line-height:1.45}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:12px 18px;border-radius:12px;font-weight:600;font-size:.95rem;transition:.15s;text-decoration:none}
+.btn:active{transform:scale(.97)}
+.btn-block{width:100%}
+.btn-primary{background:var(--primary);color:#fff}.btn-primary:hover{background:var(--primary-d)}
+.btn-outline{background:#fff;color:var(--text);border:1.5px solid var(--border)}.btn-outline:hover{background:#f6f8fc}
+.btn-danger{background:#fee2e2;color:var(--danger)}
+.btn-sm{padding:8px 12px;font-size:.85rem;border-radius:10px}
+.btn[disabled]{opacity:.55;cursor:not-allowed}
+#gate .btn+.btn{margin-top:12px}
+#gate .note{margin:18px 0 0;font-size:.8rem;color:var(--warn);display:none}
+
+/* Header */
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top));background:var(--card);border-bottom:1px solid var(--border);z-index:1200}
+header .brand{font-weight:700;font-size:1.05rem;white-space:nowrap}
+#userbox{display:flex;align-items:center;gap:8px;min-width:0}
+#userbox img{width:30px;height:30px;border-radius:50%;object-fit:cover}
+#userbox .who{font-size:.8rem;color:var(--muted);max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.badge{background:#fef3c7;color:#92400e;font-size:.75rem;font-weight:600;padding:5px 9px;border-radius:20px;white-space:nowrap}
+
+/* Layout */
+main{flex:1;display:flex;flex-direction:column;min-height:0}
+#map-wrap{position:relative;flex:0 0 46%;min-height:200px}
+#map{position:absolute;inset:0;z-index:1}
+#panel{flex:1;overflow-y:auto;background:var(--bg);border-radius:18px 18px 0 0;margin-top:-14px;position:relative;z-index:1100;padding:14px 14px calc(20px + env(safe-area-inset-bottom));box-shadow:0 -6px 18px rgba(20,30,60,.08);-webkit-overflow-scrolling:touch}
+@media(min-width:900px){
+  main{flex-direction:row}
+  #map-wrap{flex:1}
+  #panel{flex:0 0 420px;margin:0;border-radius:0;box-shadow:-4px 0 18px rgba(20,30,60,.08)}
+}
+
+/* Tabs */
+.tabs{display:flex;background:#e8ecf5;border-radius:12px;padding:4px;margin-bottom:14px}
+.tabs button{flex:1;padding:9px;border-radius:9px;background:transparent;font-weight:600;color:var(--muted);font-size:.9rem}
+.tabs button.active{background:#fff;color:var(--primary);box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.tab{display:none}.tab.active{display:block}
+
+/* Search */
+.searchbar{display:flex;gap:8px;margin-bottom:6px}
+.searchbar input{flex:1;padding:12px 14px;border:1.5px solid var(--border);border-radius:12px;background:#fff;min-width:0;outline:none}
+.searchbar input:focus{border-color:var(--primary)}
+#suggestions{background:#fff;border-radius:12px;border:1px solid var(--border);margin-bottom:10px;overflow:hidden;display:none}
+#suggestions button{display:block;width:100%;text-align:left;padding:10px 14px;background:#fff;border-bottom:1px solid var(--border);font-size:.88rem;color:var(--text)}
+#suggestions button:last-child{border-bottom:none}
+#suggestions button:hover{background:#f3f6fd}
+.dest-info{background:#fff;border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;margin:10px 0;font-size:.9rem;display:none}
+.dest-info b{display:block;margin-bottom:2px}
+.dest-info span{color:var(--muted);font-size:.82rem}
+
+/* Status */
+.status{display:none;align-items:center;gap:10px;padding:12px 14px;border-radius:12px;font-size:.88rem;margin:10px 0}
+.status.show{display:flex}
+.status.loading{background:#e0ecff;color:#1e40af}
+.status.error{background:#fee2e2;color:#991b1b}
+.status.ok{background:#dcfce7;color:#166534}
+.spinner{width:18px;height:18px;border:3px solid rgba(37,99,235,.25);border-top-color:var(--primary);border-radius:50%;animation:spin .8s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* Parking list */
+h3.sec{font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:16px 2px 8px}
+.pk{background:#fff;border:2px solid transparent;border-radius:var(--radius);padding:12px 14px;margin-bottom:8px;box-shadow:0 1px 4px rgba(20,30,60,.06);cursor:pointer}
+.pk.sel{border-color:var(--primary)}
+.pk .top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.pk .name{font-weight:600;font-size:.95rem}
+.pk .dist{font-size:.8rem;color:var(--muted);white-space:nowrap}
+.tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.tag{font-size:.72rem;font-weight:600;padding:3px 8px;border-radius:20px;background:#eef1f8;color:#475069}
+.tag.free{background:#dcfce7;color:#166534}.tag.paid{background:#fee2e2;color:#991b1b}.tag.multi{background:#e0e7ff;color:#3730a3}.tag.unk{background:#f1f5f9;color:#64748b}
+
+/* Route card */
+#routecard{background:#fff;border-radius:var(--radius);padding:14px;box-shadow:var(--shadow);margin:10px 0;display:none}
+#routecard h4{font-size:1rem;margin-bottom:4px}
+#routecard .meta{display:flex;gap:16px;margin:8px 0 12px;font-size:.95rem}
+#routecard .meta b{font-size:1.15rem;display:block}
+#routecard .meta span{font-size:.75rem;color:var(--muted)}
+.nav-btns{display:grid;grid-template-columns:1fr;gap:8px}
+.btn-gmaps{background:#1a73e8;color:#fff}.btn-waze{background:#33ccff;color:#06324a}
+#savebox{margin-top:14px;border-top:1px dashed var(--border);padding-top:14px;display:none}
+
+/* Forms */
+label{display:block;font-size:.8rem;font-weight:600;color:var(--muted);margin:10px 0 4px}
+.field{width:100%;padding:11px 12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;outline:none}
+.field:focus{border-color:var(--primary)}
+textarea.field{min-height:70px;resize:vertical}
+
+/* Trips */
+.trip{background:#fff;border-radius:var(--radius);padding:14px;margin-bottom:10px;box-shadow:0 1px 4px rgba(20,30,60,.06)}
+.trip h4{font-size:1rem}
+.trip .sub{font-size:.82rem;color:var(--muted);margin-top:3px;line-height:1.4}
+.trip .notes{font-size:.85rem;margin-top:8px;background:#f8fafc;padding:8px 10px;border-radius:8px;white-space:pre-wrap}
+.trip .acts{display:flex;gap:8px;margin-top:10px}
+.empty{text-align:center;color:var(--muted);padding:30px 10px;font-size:.9rem}
+
+/* Markers */
+.pin{background:none;border:none}
+.pin div{width:28px;height:28px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center}
+.pin div::after{content:"";width:8px;height:8px;background:#fff;border-radius:50%}
+.pin.red div{background:#e11d48}.pin.blue div{background:#2563eb}.pin.green div{background:#16a34a}.pin.sel div{background:#f59e0b;width:34px;height:34px}
+.leaflet-popup-content{font-size:.85rem;line-height:1.4}
+.leaflet-popup-content .btn{margin-top:6px}
+
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(80px);background:#1c2333;color:#fff;padding:11px 18px;border-radius:30px;font-size:.88rem;z-index:9000;transition:.3s;opacity:0;max-width:90vw;text-align:center}
+#toast.show{transform:translateX(-50%) translateY(0);opacity:1}
+</style>
+</head>
+<body>
+
+<!-- LOGIN GATE -->
+<div id="gate" style="display:none">
+  <div class="box">
+    <div class="logo">🅿️</div>
+    <h1>Parcheggi Gite</h1>
+    <p>Pianifica dove parcheggiare prima di partire: trova i parcheggi vicino alla meta, vedi il tragitto a piedi e salva le tue gite.</p>
+    <button class="btn btn-primary btn-block" id="gateGoogle">
+      <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#fff" d="M44.5 20H24v8.5h11.8C34.7 33.9 30.1 37 24 37c-7.2 0-13-5.8-13-13s5.8-13 13-13c3.1 0 5.9 1.1 8.1 2.9l6-6C34.5 5.1 29.5 3 24 3 12.4 3 3 12.4 3 24s9.4 21 21 21c10.5 0 20-7.6 20-21 0-1.2-.1-2.3-.5-4z"/></svg>
+      Accedi con Google
+    </button>
+    <button class="btn btn-outline btn-block" id="gateGuest">Continua come Ospite</button>
+    <p class="note" id="gateNote">⚠️ Supabase non è configurato: imposta <b>SUPABASE_URL</b> e <b>SUPABASE_ANON_KEY</b> nello script per abilitare l'accesso con Google.</p>
+  </div>
+</div>
+
+<!-- APP -->
+<header>
+  <div class="brand">🅿️ Parcheggi Gite</div>
+  <div id="userbox"></div>
+</header>
+
+<main>
+  <div id="map-wrap"><div id="map"></div></div>
+  <section id="panel">
+    <div class="tabs">
+      <button class="active" data-tab="search">🔍 Cerca</button>
+      <button data-tab="trips">🗂️ Le mie gite</button>
+    </div>
+
+    <div class="tab active" id="tab-search">
+      <form class="searchbar" id="searchForm" autocomplete="off">
+        <input id="q" type="search" placeholder="Destinazione (es. Duomo di Milano)" required>
+        <button class="btn btn-primary" type="submit">Cerca</button>
+      </form>
+      <div id="suggestions"></div>
+      <div class="status" id="status"></div>
+      <div class="dest-info" id="destInfo"></div>
+
+      <div id="routecard">
+        <h4 id="rcName"></h4>
+        <div class="tags" id="rcTags"></div>
+        <div class="meta">
+          <div><b id="rcDist">–</b><span>a piedi</span></div>
+          <div><b id="rcTime">–</b><span>tempo stimato</span></div>
+        </div>
+        <div class="nav-btns">
+          <a class="btn btn-gmaps" id="btnGmaps" target="_blank" rel="noopener">🗺️ Naviga al parcheggio con Google Maps</a>
+          <a class="btn btn-waze" id="btnWaze" target="_blank" rel="noopener">🚗 Apri su Waze</a>
+          <button class="btn btn-outline" id="btnShowSave">💾 Salva come gita</button>
+        </div>
+        <form id="savebox">
+          <label for="tName">Nome gita</label>
+          <input class="field" id="tName" required maxlength="80" placeholder="Es. Sabato in centro">
+          <label for="tDate">Data</label>
+          <input class="field" id="tDate" type="date" required>
+          <label for="tNotes">Note</label>
+          <textarea class="field" id="tNotes" maxlength="1000" placeholder="Orari, tariffe, promemoria…"></textarea>
+          <button class="btn btn-primary btn-block" style="margin-top:12px" type="submit" id="btnSave">Salva gita</button>
+        </form>
+      </div>
+
+      <h3 class="sec" id="pkTitle" style="display:none">Parcheggi entro 1 km</h3>
+      <div id="pkList"></div>
+    </div>
+
+    <div class="tab" id="tab-trips">
+      <div class="status" id="tripStatus"></div>
+      <div id="tripList"></div>
+    </div>
+  </section>
+</main>
+
+<div id="toast"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+/* ============ CONFIGURAZIONE ============ */
+const SUPABASE_URL = "https://sasechixyfdlkofsceqh.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_hJ2AhZva7XA8AFWpzk5YSA_igZTBWXh";
+/* ======================================== */
+
+const RADIUS = 1000;
+const LS_TRIPS = "gite_local_v1";
+const LS_GUEST = "gite_guest_mode";
+const OVERPASS = ["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter"];
+const FOOT_ROUTERS = [
+  "https://routing.openstreetmap.de/routed-foot/route/v1/foot/",
+  "https://router.project-osrm.org/route/v1/foot/"
+];
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+/* ---------- Supabase ---------- */
+const sbConfigured = SUPABASE_URL.startsWith("http") && !SUPABASE_ANON_KEY.startsWith("INCOLLA");
+let sb = null;
+if (sbConfigured && window.supabase) {
+  sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+}
+
+const state = {
+  user: null,          // utente Supabase
+  guest: false,
+  dest: null,          // {lat, lon, name}
+  parkings: [],
+  selected: null,      // parcheggio scelto
+  route: null          // {dist, dur, approx}
+};
+
+/* ---------- Mappa ---------- */
+const map = L.map("map", {zoomControl:true}).setView([45.4642, 9.19], 13);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+}).addTo(map);
+const layerDest = L.layerGroup().addTo(map);
+const layerPark = L.layerGroup().addTo(map);
+const layerRoute = L.layerGroup().addTo(map);
+
+const pin = (cls) => L.divIcon({className:"pin "+cls, html:"<div></div>", iconSize:[28,28], iconAnchor:[14,28], popupAnchor:[0,-26]});
+
+/* ---------- UI helpers ---------- */
+function toast(msg){
+  const t = $("#toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast._t); toast._t = setTimeout(()=>t.classList.remove("show"), 3200);
+}
+function setStatus(el, type, msg){
+  if(!type){ el.className="status"; el.innerHTML=""; return; }
+  el.className = "status show " + type;
+  el.innerHTML = (type==="loading" ? '<div class="spinner"></div>' : "") + `<div>${msg}</div>`;
+}
+async function fetchJSON(url, opts={}, timeoutMs=20000){
+  const ctrl = new AbortController();
+  const t = setTimeout(()=>ctrl.abort(), timeoutMs);
+  try{
+    const r = await fetch(url, {...opts, signal: ctrl.signal});
+    if(!r.ok) throw new Error("HTTP "+r.status);
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+const fmtDist = m => m >= 1000 ? (m/1000).toFixed(2).replace(".",",")+" km" : Math.round(m)+" m";
+const fmtTime = s => { const m = Math.max(1, Math.round(s/60)); return m < 60 ? m+" min" : Math.floor(m/60)+" h "+(m%60)+" min"; };
+function haversine(a,b,c,d){
+  const R=6371000, rad=x=>x*Math.PI/180;
+  const dLat=rad(c-a), dLon=rad(d-b);
+  const h=Math.sin(dLat/2)**2+Math.cos(rad(a))*Math.cos(rad(c))*Math.sin(dLon/2)**2;
+  return 2*R*Math.asin(Math.sqrt(h));
+}
+
+/* ---------- Tabs ---------- */
+document.querySelectorAll(".tabs button").forEach(b=>{
+  b.addEventListener("click", ()=>{
+    document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("active", x===b));
+    document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("active", t.id==="tab-"+b.dataset.tab));
+    if(b.dataset.tab==="trips") loadTrips();
+  });
+});
+function switchTab(name){ document.querySelector(`.tabs button[data-tab="${name}"]`).click(); }
+
+/* ---------- Auth & sessione ---------- */
+function renderHeader(){
+  const box = $("#userbox");
+  if(state.user){
+    const m = state.user.user_metadata || {};
+    const av = m.avatar_url || m.picture;
+    box.innerHTML = (av ? `<img src="${esc(av)}" alt="" referrerpolicy="no-referrer">` : "👤") +
+      `<span class="who">${esc(m.full_name || state.user.email || "Utente")}</span>` +
+      `<button class="btn btn-outline btn-sm" id="btnLogout">Esci</button>`;
+    $("#btnLogout").onclick = logout;
+  } else if(state.guest){
+    box.innerHTML = `<span class="badge">Modalità Ospite</span><button class="btn btn-primary btn-sm" id="btnLink">Collega Google</button>`;
+    $("#btnLink").onclick = loginGoogle;
+  } else box.innerHTML = "";
+}
+async function loginGoogle(){
+  if(!sb){ toast("Configura SUPABASE_URL e SUPABASE_ANON_KEY nello script."); return; }
+  const { error } = await sb.auth.signInWithOAuth({
+    provider: "google",
+    options: { redirectTo: window.location.origin + window.location.pathname }
+  });
+  if(error) toast("Errore di accesso: "+error.message);
+}
+async function logout(){
+  if(sb) await sb.auth.signOut();
+  state.user = null; state.guest = false;
+  localStorage.removeItem(LS_GUEST);
+  showGate(); renderHeader();
+}
+function showGate(){
+  $("#gate").style.display = "flex";
+  if(!sbConfigured){ $("#gateNote").style.display = "block"; }
+}
+function enterApp(){
+  $("#gate").style.display = "none";
+  renderHeader();
+  setTimeout(()=>map.invalidateSize(), 100);
+  loadTrips();
+}
+$("#gateGoogle").onclick = loginGoogle;
+$("#gateGuest").onclick = () => { state.guest = true; localStorage.setItem(LS_GUEST,"1"); enterApp(); };
+
+async function maybeImportLocal(){
+  const local = readLocal();
+  if(!state.user || !local.length) return;
+  if(!confirm(`Hai ${local.length} gite salvate su questo dispositivo. Vuoi importarle nel tuo account Google?`)) return;
+  const rows = local.map(({id, created_at, ...r}) => r);
+  const { error } = await sb.from("gite").insert(rows);
+  if(error){ toast("Importazione fallita: "+error.message); return; }
+  localStorage.removeItem(LS_TRIPS);
+  toast("Gite importate nel cloud ✅");
+  loadTrips();
+}
+
+async function initAuth(){
+  if(sb){
+    const { data } = await sb.auth.getSession();
+    state.user = data.session?.user || null;
+    sb.auth.onAuthStateChange((event, session) => {
+      const was = state.user;
+      state.user = session?.user || null;
+      if(state.user && !was){
+        state.guest = false; localStorage.removeItem(LS_GUEST);
+        enterApp(); setTimeout(maybeImportLocal, 500);
+      }
+    });
+    if(window.location.hash.includes("access_token") || window.location.search.includes("code=")){
+      history.replaceState(null, "", window.location.pathname);
+    }
+  }
+  if(state.user){ enterApp(); }
+  else if(localStorage.getItem(LS_GUEST)){ state.guest = true; enterApp(); }
+  else showGate();
+}
+
+/* ---------- Ricerca destinazione (Nominatim) ---------- */
+$("#searchForm").addEventListener("submit", async e=>{
+  e.preventDefault();
+  const q = $("#q").value.trim(); if(!q) return;
+  const st = $("#status"); const sug = $("#suggestions");
+  sug.style.display = "none"; sug.innerHTML = "";
+  setStatus(st, "loading", "Cerco la destinazione…");
+  try{
+    const res = await fetchJSON("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=it&q="+encodeURIComponent(q));
+    if(!res.length){ setStatus(st, "error", "Nessun risultato per questa ricerca. Prova con un indirizzo più preciso."); return; }
+    if(res.length === 1){ setStatus(st); chooseDest(res[0]); return; }
+    setStatus(st);
+    sug.innerHTML = res.map((r,i)=>`<button type="button" data-i="${i}">📍 ${esc(r.display_name)}</button>`).join("");
+    sug.style.display = "block";
+    sug.querySelectorAll("button").forEach(b=> b.onclick = ()=>{ sug.style.display="none"; chooseDest(res[b.dataset.i]); });
+  }catch(err){
+    setStatus(st, "error", "Il servizio di ricerca indirizzi (Nominatim) non risponde. Riprova tra qualche istante.");
+  }
+});
+
+function chooseDest(r){
+  const name = r.name || r.display_name.split(",")[0];
+  setDestination(parseFloat(r.lat), parseFloat(r.lon), name, r.display_name);
+}
+
+async function setDestination(lat, lon, name, fullName, afterLoad){
+  state.dest = {lat, lon, name, full: fullName || name};
+  state.selected = null; state.route = null;
+  layerDest.clearLayers(); layerPark.clearLayers(); layerRoute.clearLayers();
+  $("#routecard").style.display = "none";
+  L.marker([lat,lon], {icon: pin("red")}).addTo(layerDest).bindPopup(`<b>${esc(name)}</b><br>Destinazione`).openPopup();
+  L.circle([lat,lon], {radius:RADIUS, color:"#e11d48", weight:1, fillOpacity:.04, dashArray:"4 6"}).addTo(layerDest);
+  map.fitBounds(L.latLng(lat,lon).toBounds(RADIUS*2.3));
+  const di = $("#destInfo");
+  di.style.display = "block";
+  di.innerHTML = `<b>📍 ${esc(name)}</b><span>${esc(state.dest.full)}</span>`;
+  await findParkings(afterLoad);
+}
+
+/* ---------- Parcheggi (Overpass) ---------- */
+async function findParkings(afterLoad){
+  const {lat, lon} = state.dest;
+  const st = $("#status");
+  setStatus(st, "loading", "Cerco i parcheggi nel raggio di 1 km…");
+  $("#pkList").innerHTML = ""; $("#pkTitle").style.display = "none";
+  const query = `[out:json][timeout:25];nwr["amenity"="parking"](around:${RADIUS},${lat},${lon});out center tags;`;
+  let data = null, lastErr;
+  for(const ep of OVERPASS){
+    try{
+      data = await fetchJSON(ep, {method:"POST", headers:{"Content-Type":"application/x-www-form-urlencoded"}, body:"data="+encodeURIComponent(query)}, 30000);
+      break;
+    }catch(e){ lastErr = e; }
+  }
+  if(!data){
+    setStatus(st, "error", `Il servizio Overpass non risponde (${esc(lastErr?.message||"errore")}). <button class="btn btn-outline btn-sm" id="retryPk">Riprova</button>`);
+    $("#retryPk").onclick = () => findParkings(afterLoad);
+    return;
+  }
+  const list = [];
+  for(const el of data.elements){
+    const plat = el.lat ?? el.center?.lat, plon = el.lon ?? el.center?.lon;
+    if(plat==null || plon==null) continue;
+    const t = el.tags || {};
+    // esclude parcheggi privati/riservati
+    if(["private","customers"].includes(t.access) && !t.fee) { /* lo teniamo ma segnalato */ }
+    list.push({
+      id: el.type+"/"+el.id, lat: plat, lon: plon, tags: t,
+      name: t.name || t.operator || "Parcheggio senza nome",
+      dist: haversine(lat, lon, plat, plon)
+    });
+  }
+  list.sort((a,b)=>a.dist-b.dist);
+  state.parkings = list;
+  if(!list.length){
+    setStatus(st, "error", "Nessun parcheggio trovato nel raggio di 1 km su OpenStreetMap.");
+    if(afterLoad) afterLoad();
+    return;
+  }
+  setStatus(st, "ok", `Trovati ${list.length} parcheggi vicino alla destinazione.`);
+  setTimeout(()=>{ if(st.classList.contains("ok")) setStatus(st); }, 3500);
+  renderParkings();
+  if(afterLoad) afterLoad();
+}
+
+function classify(t){
+  const tags = [];
+  if(t.fee === "yes") tags.push(["💶 A pagamento","paid"]);
+  else if(t.fee === "no") tags.push(["✅ Gratuito","free"]);
+  else tags.push(["❔ Tariffa non indicata","unk"]);
+  const p = t.parking;
+  if(p === "multi-storey") tags.push(["🏢 Multipiano","multi"]);
+  else if(p === "underground") tags.push(["⬇️ Sotterraneo","multi"]);
+  else if(p === "surface") tags.push(["🅿️ In superficie",""]);
+  else if(p === "street_side" || p === "lane") tags.push(["🛣️ Su strada",""]);
+  if(t.capacity) tags.push(["🚗 "+t.capacity+" posti",""]);
+  if(t.access === "private") tags.push(["🔒 Privato","paid"]);
+  else if(t.access === "customers") tags.push(["🛍️ Solo clienti","paid"]);
+  if(t["capacity:disabled"]) tags.push(["♿ "+t["capacity:disabled"],""]);
+  return tags;
+}
+const tagsHTML = tags => tags.map(([l,c])=>`<span class="tag ${c}">${esc(l)}</span>`).join("");
+
+function renderParkings(){
+  const L_ = $("#pkList"); $("#pkTitle").style.display = "block";
+  L_.innerHTML = "";
+  layerPark.clearLayers();
+  state.parkings.forEach(p=>{
+    const tags = classify(p.tags);
+    const m = L.marker([p.lat,p.lon], {icon: pin("blue")}).addTo(layerPark);
+    m.bindPopup(`<b>${esc(p.name)}</b><div class="tags">${tagsHTML(tags)}</div><div style="margin-top:6px;color:#6b7488">${fmtDist(p.dist)} dalla meta (linea d'aria)</div><button class="btn btn-primary btn-sm" data-pick="${esc(p.id)}">Percorso a piedi</button>`);
+    m.on("popupopen", e=>{
+      const b = e.popup.getElement().querySelector("[data-pick]");
+      if(b) b.onclick = ()=> selectParking(p.id);
+    });
+    m.on("click", ()=> selectParking(p.id, true));
+    p._marker = m;
+
+    const card = document.createElement("div");
+    card.className = "pk"; card.dataset.id = p.id;
+    card.innerHTML = `<div class="top"><div class="name">${esc(p.name)}</div><div class="dist">${fmtDist(p.dist)}</div></div><div class="tags">${tagsHTML(tags)}</div>`;
+    card.onclick = ()=> selectParking(p.id);
+    L_.appendChild(card);
+  });
+}
+
+/* ---------- Percorso a piedi (OSRM) ---------- */
+async function selectParking(id, fromMarker){
+  const p = state.parkings.find(x=>x.id===id) || (state.selected && state.selected.id===id ? state.selected : null);
+  if(!p) return;
+  state.selected = p; state.route = null;
+  document.querySelectorAll(".pk").forEach(c=>c.classList.toggle("sel", c.dataset.id===id));
+  state.parkings.forEach(x=> x._marker && x._marker.setIcon(pin(x.id===id ? "sel" : "blue")));
+  const card = document.querySelector(`.pk[data-id="${CSS.escape(id)}"]`);
+  if(card && fromMarker) card.scrollIntoView({behavior:"smooth", block:"nearest"});
+
+  const tags = classify(p.tags);
+  $("#rcName").textContent = p.name;
+  $("#rcTags").innerHTML = tagsHTML(tags);
+  $("#rcDist").textContent = "…"; $("#rcTime").textContent = "…";
+  $("#btnGmaps").href = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}&travelmode=driving`;
+  $("#btnWaze").href = `https://waze.com/ul?ll=${p.lat},${p.lon}&navigate=yes`;
+  $("#routecard").style.display = "block";
+  $("#savebox").style.display = "none";
+  if(!fromMarker) $("#routecard").scrollIntoView({behavior:"smooth", block:"nearest"});
+
+  layerRoute.clearLayers();
+  const d = state.dest;
+  const coords = `${p.lon},${p.lat};${d.lon},${d.lat}`;
+  let ok = false;
+  for(const base of FOOT_ROUTERS){
+    try{
+      const r = await fetchJSON(`${base}${coords}?overview=full&geometries=geojson`, {}, 15000);
+      const rt = r.routes?.[0]; if(!rt) throw new Error("no route");
+      L.geoJSON(rt.geometry, {style:{color:"#2563eb", weight:5, opacity:.85, dashArray:"1 9", lineCap:"round"}}).addTo(layerRoute);
+      state.route = {dist: rt.distance, dur: rt.duration};
+      // alcuni server OSRM pubblici ignorano il profilo: stima tempo a piedi a 4.8 km/h
+      let dur = rt.duration;
+      const walkEst = rt.distance / (4.8/3.6);
+      if(dur < walkEst*0.6) dur = walkEst;
+      state.route.dur = dur;
+      $("#rcDist").textContent = fmtDist(rt.distance);
+      $("#rcTime").textContent = fmtTime(dur);
+      ok = true; break;
+    }catch(e){}
+  }
+  if(!ok){
+    const dist = p.dist * 1.25;
+    L.polyline([[p.lat,p.lon],[d.lat,d.lon]], {color:"#94a3b8", weight:4, dashArray:"6 8"}).addTo(layerRoute);
+    state.route = {dist, dur: dist/(4.8/3.6), approx:true};
+    $("#rcDist").textContent = "~"+fmtDist(dist);
+    $("#rcTime").textContent = "~"+fmtTime(state.route.dur);
+    toast("Servizio di routing non disponibile: mostro una stima.");
+  }
+  const b = L.latLngBounds([[p.lat,p.lon],[d.lat,d.lon]]);
+  map.fitBounds(b, {padding:[50,50], maxZoom:18});
+}
+
+/* ---------- Gite: storage ---------- */
+function readLocal(){ try{ return JSON.parse(localStorage.getItem(LS_TRIPS)||"[]"); }catch{ return []; } }
+function writeLocal(a){ localStorage.setItem(LS_TRIPS, JSON.stringify(a)); }
+
+async function dbList(){
+  if(state.user){
+    const { data, error } = await sb.from("gite").select("*").order("data", {ascending:false});
+    if(error) throw error; return data;
+  }
+  return readLocal().sort((a,b)=> (b.data||"").localeCompare(a.data||""));
+}
+async function dbInsert(row){
+  if(state.user){
+    const { error } = await sb.from("gite").insert(row);
+    if(error) throw error; return;
+  }
+  const a = readLocal();
+  a.push({...row, id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())), created_at: new Date().toISOString()});
+  writeLocal(a);
+}
+async function dbDelete(id){
+  if(state.user){
+    const { error } = await sb.from("gite").delete().eq("id", id);
+    if(error) throw error; return;
+  }
+  writeLocal(readLocal().filter(t=>t.id!==id));
+}
+
+/* ---------- Gite: UI ---------- */
+$("#btnShowSave").onclick = ()=>{
+  const box = $("#savebox"); box.style.display = box.style.display==="block" ? "none" : "block";
+  if(box.style.display==="block"){
+    if(!$("#tDate").value) $("#tDate").value = new Date().toISOString().slice(0,10);
+    if(!$("#tName").value && state.dest) $("#tName").value = "Gita a " + state.dest.name;
+    box.scrollIntoView({behavior:"smooth", block:"nearest"});
+  }
+};
+$("#savebox").addEventListener("submit", async e=>{
+  e.preventDefault();
+  if(!state.dest || !state.selected){ toast("Scegli prima un parcheggio."); return; }
+  const btn = $("#btnSave"); btn.disabled = true; btn.textContent = "Salvataggio…";
+  const p = state.selected;
+  const row = {
+    nome: $("#tName").value.trim(),
+    data: $("#tDate").value,
+    destinazione: state.dest.full || state.dest.name,
+    dest_lat: state.dest.lat, dest_lon: state.dest.lon,
+    parcheggio_nome: p.name, park_lat: p.lat, park_lon: p.lon,
+    note: $("#tNotes").value.trim()
+  };
+  try{
+    await dbInsert(row);
+    toast(state.user ? "Gita salvata nel cloud ☁️" : "Gita salvata su questo dispositivo 💾");
+    $("#savebox").reset(); $("#savebox").style.display = "none";
+    loadTrips();
+  }catch(err){
+    toast("Errore nel salvataggio: "+(err.message||err));
+  }finally{ btn.disabled = false; btn.textContent = "Salva gita"; }
+});
+
+async function loadTrips(){
+  if(!state.user && !state.guest) return;
+  const st = $("#tripStatus"), list = $("#tripList");
+  setStatus(st, "loading", "Carico le gite…");
+  try{
+    const trips = await dbList();
+    setStatus(st);
+    if(!trips.length){
+      list.innerHTML = `<div class="empty">Nessuna gita salvata.<br>Cerca una destinazione, scegli un parcheggio e premi “Salva come gita”.</div>`;
+      return;
+    }
+    list.innerHTML = trips.map(t=>`
+      <div class="trip">
+        <h4>${esc(t.nome)}</h4>
+        <div class="sub">📅 ${esc(t.data ? new Date(t.data+"T00:00").toLocaleDateString("it-IT",{weekday:"long",day:"numeric",month:"long",year:"numeric"}) : "—")}<br>
+        📍 ${esc(t.destinazione)}<br>🅿️ ${esc(t.parcheggio_nome || "Parcheggio")}</div>
+        ${t.note ? `<div class="notes">${esc(t.note)}</div>` : ""}
+        <div class="acts">
+          <button class="btn btn-primary btn-sm" data-load="${esc(t.id)}">Ricarica sulla mappa</button>
+          <button class="btn btn-danger btn-sm" data-del="${esc(t.id)}">Elimina</button>
+        </div>
+      </div>`).join("");
+    list.querySelectorAll("[data-load]").forEach(b=> b.onclick = ()=> reloadTrip(trips.find(t=>String(t.id)===b.dataset.load)));
+    list.querySelectorAll("[data-del]").forEach(b=> b.onclick = async ()=>{
+      if(!confirm("Eliminare questa gita?")) return;
+      try{ await dbDelete(b.dataset.del); toast("Gita eliminata"); loadTrips(); }
+      catch(err){ toast("Errore: "+(err.message||err)); }
+    });
+  }catch(err){
+    setStatus(st, "error", "Impossibile caricare le gite: "+esc(err.message||err));
+  }
+}
+
+async function reloadTrip(t){
+  if(!t) return;
+  switchTab("search");
+  $("#q").value = t.destinazione.split(",")[0];
+  await setDestination(Number(t.dest_lat), Number(t.dest_lon), t.destinazione.split(",")[0], t.destinazione, ()=>{
+    const plat = Number(t.park_lat), plon = Number(t.park_lon);
+    let found = state.parkings.find(p => haversine(p.lat,p.lon,plat,plon) < 25);
+    if(!found){
+      found = {id:"saved/"+t.id, lat:plat, lon:plon, tags:{}, name:t.parcheggio_nome||"Parcheggio salvato", dist:haversine(state.dest.lat,state.dest.lon,plat,plon)};
+      const m = L.marker([plat,plon], {icon: pin("green")}).addTo(layerPark).bindPopup(`<b>${esc(found.name)}</b><br>Parcheggio salvato`);
+      found._marker = m;
+    }
+    selectParking(found.id);
+  });
+  if(t.note) toast("📝 "+t.note.slice(0,80));
+}
+
+/* ---------- Avvio ---------- */
+initAuth();
+</script>
+</body>
+</html>
