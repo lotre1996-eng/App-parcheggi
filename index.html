@@ -408,6 +408,44 @@ $("#searchForm").addEventListener("submit", async e=>{
   }
 });
 
+/* ---------- Suggerimenti mentre si scrive (Photon, basato su OpenStreetMap) ---------- */
+let suggTimer = null, suggSeq = 0;
+function hideSuggestions(){ const s = $("#suggestions"); s.style.display = "none"; s.innerHTML = ""; }
+
+$("#q").addEventListener("input", ()=>{
+  const q = $("#q").value.trim();
+  clearTimeout(suggTimer);
+  const seq = ++suggSeq;
+  if(q.length < 3){ hideSuggestions(); return; }
+  suggTimer = setTimeout(async ()=>{
+    try{
+      const c = map.getCenter();
+      const url = `https://photon.komoot.io/api/?limit=6&lat=${c.lat}&lon=${c.lng}&q=${encodeURIComponent(q)}`;
+      const res = await fetchJSON(url, {}, 8000);
+      if(seq !== suggSeq) return; // risposta vecchia, ignorata
+      const items = (res.features || []).map(f=>{
+        const p = f.properties || {};
+        const street = [p.street, p.housenumber].filter(Boolean).join(" ");
+        const parts = [p.name, street, p.city || p.town || p.village || p.county, p.state, p.country].filter(Boolean);
+        const uniq = parts.filter((x,i)=> x !== parts[i-1]);
+        return { lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], title: uniq[0] || q, sub: uniq.slice(1).join(", "), full: uniq.join(", ") };
+      });
+      const sug = $("#suggestions");
+      if(!items.length){ hideSuggestions(); return; }
+      sug.innerHTML = items.map((it,i)=>`<button type="button" data-i="${i}">📍 <b>${esc(it.title)}</b>${it.sub ? `<br><span style="color:#6b7488;font-size:.8rem">${esc(it.sub)}</span>` : ""}</button>`).join("");
+      sug.style.display = "block";
+      sug.querySelectorAll("button").forEach(b=> b.onclick = ()=>{
+        const it = items[b.dataset.i];
+        suggSeq++; hideSuggestions();
+        $("#q").value = it.title;
+        setStatus($("#status"));
+        setDestination(it.lat, it.lon, it.title, it.full);
+      });
+    }catch(e){ if(seq === suggSeq) hideSuggestions(); } // se Photon non risponde, resta la ricerca normale col pulsante Cerca
+  }, 350);
+});
+$("#searchForm").addEventListener("submit", ()=>{ clearTimeout(suggTimer); suggSeq++; });
+
 function chooseDest(r){
   const name = r.name || r.display_name.split(",")[0];
   setDestination(parseFloat(r.lat), parseFloat(r.lon), name, r.display_name);
