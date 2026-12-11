@@ -146,7 +146,7 @@ textarea.field{min-height:70px;resize:vertical}
 
 <!-- APP -->
 <header>
-  <div class="brand">🅿️ Parcheggi Gite <small style="font-weight:400;color:#6b7488;font-size:.7rem">v5</small></div>
+  <div class="brand">🅿️ Parcheggi Gite <small style="font-weight:400;color:#6b7488;font-size:.7rem">v6</small></div>
   <div id="userbox"></div>
 </header>
 
@@ -635,9 +635,20 @@ function readLocal(){ try{ return JSON.parse(localStorage.getItem(LS_TRIPS)||"[]
 function writeLocal(a){ localStorage.setItem(LS_TRIPS, JSON.stringify(a)); }
 
 async function dbList(){
+  dbList.offline = false;
   if(state.user){
-    const { data, error } = await sb.from("gite").select("*").order("data", {ascending:false});
-    if(error) throw error; return data;
+    const key = "gite_cache_" + state.user.id;
+    try{
+      const { data, error } = await sb.from("gite").select("*").order("data", {ascending:false});
+      if(error) throw error;
+      try{ localStorage.setItem(key, JSON.stringify(data)); }catch{}
+      return data;
+    }catch(e){
+      // senza rete: mostra l'ultima copia salvata sul telefono
+      const cached = localStorage.getItem(key);
+      if(cached){ dbList.offline = true; return JSON.parse(cached); }
+      throw e;
+    }
   }
   return readLocal().sort((a,b)=> (b.data||"").localeCompare(a.data||""));
 }
@@ -678,6 +689,10 @@ $("#savebox").addEventListener("submit", async e=>{
     destinazione: state.dest.full || state.dest.name,
     dest_lat: state.dest.lat, dest_lon: state.dest.lon,
     parcheggio_nome: p.name, park_lat: p.lat, park_lon: p.lon,
+    distanza_m: state.route ? Math.round(state.route.dist) : null,
+    durata_s: state.route ? Math.round(state.route.dur) : null,
+    tariffa: ({yes:"A pagamento", no:"Gratuito"})[p.tags.fee] || "Non indicata",
+    tipo: ({"multi-storey":"Multipiano", underground:"Sotterraneo", surface:"In superficie", street_side:"Su strada", lane:"Su strada"})[p.tags.parking] || "Non indicato",
     note: $("#tNotes").value.trim()
   };
   try{
@@ -697,6 +712,7 @@ async function loadTrips(){
   try{
     const trips = await dbList();
     setStatus(st);
+    if(dbList.offline) setStatus(st, "error", "📴 Sei offline: mostro le gite salvate all'ultimo accesso. L'eliminazione non è disponibile senza rete.");
     if(!trips.length){
       list.innerHTML = `<div class="empty">Nessuna gita salvata.<br>Cerca una destinazione, scegli un parcheggio e premi “Salva come gita”.</div>`;
       return;
@@ -705,7 +721,10 @@ async function loadTrips(){
       <div class="trip">
         <h4>${esc(t.nome)}</h4>
         <div class="sub">📅 ${esc(t.data ? new Date(t.data+"T00:00").toLocaleDateString("it-IT",{weekday:"long",day:"numeric",month:"long",year:"numeric"}) : "—")}<br>
-        📍 ${esc(t.destinazione)}<br>🅿️ ${esc(t.parcheggio_nome || "Parcheggio")}</div>
+        📍 ${esc(t.destinazione)}<br>🅿️ ${esc(t.parcheggio_nome || "Parcheggio")}
+        ${t.distanza_m != null ? `<br>🚶 ${fmtDist(t.distanza_m)} · ${fmtTime(t.durata_s)} a piedi dal parcheggio` : ""}
+        ${t.tariffa ? `<br>💶 ${esc(t.tariffa)}${t.tipo && t.tipo !== "Non indicato" ? " · "+esc(t.tipo) : ""}` : ""}
+        <br>🧭 Parcheggio: ${Number(t.park_lat).toFixed(5)}, ${Number(t.park_lon).toFixed(5)}</div>
         ${t.note ? `<div class="notes">${esc(t.note)}</div>` : ""}
         <div class="acts">
           <button class="btn btn-primary btn-sm" data-load="${esc(t.id)}">Ricarica sulla mappa</button>
