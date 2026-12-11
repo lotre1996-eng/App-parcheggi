@@ -214,7 +214,32 @@ const SUPABASE_ANON_KEY = "sb_publishable_hJ2AhZva7XA8AFWpzk5YSA_igZTBWXh";
 const RADIUS = 1000;
 const LS_TRIPS = "gite_local_v1";
 const LS_GUEST = "gite_guest_mode";
-const OVERPASS = ["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter"];
+const OVERPASS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+  "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+];
+// Interroga tutti i server in parallelo e usa il primo che risponde
+function overpassRace(query){
+  const ctrls = OVERPASS.map(()=> new AbortController());
+  const jobs = OVERPASS.map((ep,i)=> (async()=>{
+    const timer = setTimeout(()=>ctrls[i].abort(), 40000);
+    try{
+      const r = await fetch(ep, {
+        method:"POST",
+        headers:{"Content-Type":"application/x-www-form-urlencoded"},
+        body:"data="+encodeURIComponent(query),
+        signal: ctrls[i].signal
+      });
+      if(!r.ok) throw new Error("HTTP "+r.status);
+      const j = await r.json();
+      if(!j || !Array.isArray(j.elements)) throw new Error("risposta non valida");
+      return j;
+    } finally { clearTimeout(timer); }
+  })());
+  return Promise.any(jobs).then(res=>{ ctrls.forEach(c=>c.abort()); return res; });
+}
 const FOOT_ROUTERS = [
   "https://routing.openstreetmap.de/routed-foot/route/v1/foot/",
   "https://router.project-osrm.org/route/v1/foot/"
@@ -406,15 +431,13 @@ async function setDestination(lat, lon, name, fullName, afterLoad){
 async function findParkings(afterLoad){
   const {lat, lon} = state.dest;
   const st = $("#status");
-  setStatus(st, "loading", "Cerco i parcheggi nel raggio di 1 km…");
+  setStatus(st, "loading", "Cerco i parcheggi nel raggio di 1 km… (può richiedere fino a 30 secondi)");
   $("#pkList").innerHTML = ""; $("#pkTitle").style.display = "none";
-  const query = `[out:json][timeout:25];nwr["amenity"="parking"](around:${RADIUS},${lat},${lon});out center tags;`;
+  const query = `[out:json][timeout:30];(node["amenity"="parking"](around:${RADIUS},${lat},${lon});way["amenity"="parking"](around:${RADIUS},${lat},${lon}););out center tags qt;`;
   let data = null, lastErr;
-  for(const ep of OVERPASS){
-    try{
-      data = await fetchJSON(ep, {method:"POST", headers:{"Content-Type":"application/x-www-form-urlencoded"}, body:"data="+encodeURIComponent(query)}, 30000);
-      break;
-    }catch(e){ lastErr = e; }
+  for(let attempt = 0; attempt < 2 && !data; attempt++){
+    try{ data = await overpassRace(query); }
+    catch(e){ lastErr = e; }
   }
   if(!data){
     setStatus(st, "error", `Il servizio Overpass non risponde (${esc(lastErr?.message||"errore")}). <button class="btn btn-outline btn-sm" id="retryPk">Riprova</button>`);
